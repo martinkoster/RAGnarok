@@ -1,0 +1,80 @@
+# ================================
+# Gradle
+# ================================
+# Alle Gradle-Build-Verzeichnisse ignorieren (auch in Submodulen)
+**/.gradle/**
+**/.idea/**
+**/build/**
+**/out/**
+**/bin/**
+**/tmp/**
+tmp/**/*
+
+!gradle/wrapper/gradle-wrapper.jar
+!gradle/wrapper/gradle-wrapper.properties
+
+# Gradle Cache (lokale Builds)
+gradle-app.setting
+gradle.properties
+.gradle/
+
+# ================================
+# Java
+# ================================
+*.class
+*.jar
+*.war
+*.ear
+*.nar
+*.zip
+*.tar.gz
+hs_err_pid*
+*.log
+
+# ================================
+# IDEs
+# ================================
+# IntelliJ IDEA
+.idea/
+*.iws
+*.iml
+*.ipr
+# Bibliotheken, die von IntelliJ generiert werden
+.idea/libraries/
+
+# Eclipse
+.project
+.classpath
+.settings/
+bin/
+
+# VS Code
+.vscode/
+
+# ================================
+# OS-spezifisch
+# ================================
+.DS_Store
+Thumbs.db
+
+# ================================
+# Logs und temporäre Dateien
+# ================================
+*.log
+tmp/
+*.tmp
+*.bak
+*.swp
+
+# ================================
+# Sonstiges
+# ================================
+# MacOS Finder-Dateien
+.AppleDouble
+.LSOverride
+
+# Linux Trash
+.Trash-*
+
+# Natives Editor-Backup
+*~

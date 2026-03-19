@@ -1,0 +1,25 @@
+server:
+  port: 8080
+spring:
+  application:
+    name: ragnarok-service
+ragnarok:
+  llm-service-url: ${RAGNAROK_LLM_SERVICE_URL:http://localhost:8082}
+  top-k: 5
+  qdrant:
+    host: ${RAGNAROK_QDRANT_HOST:localhost}
+    port: ${RAGNAROK_QDRANT_PORT:6334}
+    collection-name: ragnarok
+  ollama:
+    url: ${RAGNAROK_OLLAMA_URL:http://localhost:11434}
+    embedding-model: nomic-embed-text
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html

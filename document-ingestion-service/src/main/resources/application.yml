@@ -1,0 +1,31 @@
+server:
+  port: 8081
+spring:
+  application:
+    name: document-ingestion-service
+  servlet:
+    multipart:
+      max-file-size: 50MB
+      max-request-size: 50MB
+ingestion:
+  chunk-size: 512
+  overlap: 50
+  top-k: 5
+  qdrant:
+    host: ${INGESTION_QDRANT_HOST:localhost}
+    port: ${INGESTION_QDRANT_PORT:6334}
+    collection-name: ragnarok
+  ollama:
+    url: ${INGESTION_OLLAMA_URL:http://localhost:11434}
+    embedding-model: nomic-embed-text
+    vector-dimensions: 768
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+springdoc:
+  api-docs:
+    path: /api-docs
+  swagger-ui:
+    path: /swagger-ui.html

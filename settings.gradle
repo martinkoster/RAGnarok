@@ -1,0 +1,5 @@
+rootProject.name = 'ragnarok'
+include 'shared-lib'
+include 'document-ingestion-service'
+include 'ragnarok-service'
+include 'llm-service'

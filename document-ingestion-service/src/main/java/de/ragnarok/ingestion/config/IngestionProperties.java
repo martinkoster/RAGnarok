@@ -1,0 +1,33 @@
+package de.ragnarok.ingestion.config;
+
+import lombok.Getter;
+import lombok.Setter;
+import org.springframework.boot.context.properties.ConfigurationProperties;
+
+@Getter
+@Setter
+@ConfigurationProperties(prefix = "ingestion")
+public class IngestionProperties {
+
+    private int chunkSize = 512;
+    private int overlap = 50;
+    private int topK = 5;
+    private Qdrant qdrant = new Qdrant();
+    private Ollama ollama = new Ollama();
+
+    @Getter
+    @Setter
+    public static class Qdrant {
+        private String host = "localhost";
+        private int port = 6334;
+        private String collectionName = "ragnarok";
+    }
+
+    @Getter
+    @Setter
+    public static class Ollama {
+        private String url = "http://localhost:11434";
+        private String embeddingModel = "nomic-embed-text";
+        private int vectorDimensions = 768;
+    }
+}
