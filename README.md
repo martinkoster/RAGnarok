@@ -4,6 +4,7 @@
 ![Spring Boot](https://img.shields.io/badge/Spring_Boot-3.2.3-6DB33F?logo=springboot&logoColor=white)
 ![Gradle](https://img.shields.io/badge/Gradle-8.6-02303A?logo=gradle&logoColor=white)
 ![Qdrant](https://img.shields.io/badge/Qdrant-OSS-DC143C?logo=qdrant&logoColor=white)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-16-336791?logo=postgresql&logoColor=white)
 ![Ollama](https://img.shields.io/badge/Ollama-llama3.2-000000?logo=ollama&logoColor=white)
 ![License](https://img.shields.io/badge/License-Apache_2.0-blue)
 
@@ -21,6 +22,9 @@
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
 - [Configuration](#configuration)
+- [Smart Chunking](#smart-chunking)
+- [Hybrid Search](#hybrid-search)
+- [Delete Flow](#delete-flow)
 - [Project Structure](#project-structure)
 - [Development](#development)
 
@@ -30,8 +34,9 @@
 
 RAGnarok implements the full RAG pipeline across three independent microservices:
 
-1. **Ingest** — Upload a document (PDF, DOCX, TXT, …). The text is extracted, split into chunks, embedded via Ollama, and stored in Qdrant.
-2. **Query** — Ask a natural-language question. The question is embedded, semantically similar chunks are retrieved from Qdrant, and the LLM generates a grounded answer.
+1. **Ingest** — Upload a document (PDF, DOCX, TXT, …). The text is extracted, split into structure-aware chunks, embedded via Ollama, and stored as dense + sparse vectors in Qdrant. Metadata and chunk content are persisted in PostgreSQL.
+2. **Query** — Ask a natural-language question. The question is embedded and used in a **hybrid search** (dense semantic + sparse keyword via BM42) against Qdrant with server-side Reciprocal Rank Fusion (RRF). The LLM generates a grounded answer from the top-K results.
+3. **Delete** — Remove a document and all its associated data from every storage layer in a single API call.
 
 Everything runs locally via Docker. No OpenAI, no external vector DB, no cloud dependencies.
 
@@ -52,18 +57,21 @@ graph TB
 
     subgraph Infrastructure
         direction TB
-        Qdrant[("🗄️ Qdrant\nVector Store\n:6333 / :6334")]
+        Qdrant[("🗄️ Qdrant\nDense + Sparse Vectors\n:6333 / :6334")]
+        Postgres[("🐘 PostgreSQL\nDocument & Chunk Metadata\n:5432")]
         Ollama["🦙 Ollama\nEmbeddings + LLM\n:11434"]
     end
 
     Client -- "POST /api/documents\n(multipart upload)" --> IngestionSvc
+    Client -- "DELETE /api/documents/{id}" --> IngestionSvc
     Client -- "POST /api/query\n{question}" --> RagnarokSvc
 
     IngestionSvc -- "embed chunks\n(nomic-embed-text)" --> Ollama
-    IngestionSvc -- "upsert vectors\n(gRPC)" --> Qdrant
+    IngestionSvc -- "upsert dense+sparse vectors\n(gRPC)" --> Qdrant
+    IngestionSvc -- "persist metadata+content\n(JPA)" --> Postgres
 
     RagnarokSvc -- "embed query\n(nomic-embed-text)" --> Ollama
-    RagnarokSvc -- "similarity search\n(gRPC)" --> Qdrant
+    RagnarokSvc -- "hybrid search + RRF\n(gRPC)" --> Qdrant
     RagnarokSvc -- "POST /api/generate\n{prompt, context}" --> LlmSvc
 
     LlmSvc -- "generate\n(llama3.2)" --> Ollama
@@ -73,12 +81,34 @@ graph TB
 
 **Ingestion**
 ```
-Document Upload → Text Extraction (Tika) → Chunking → Embedding (Ollama) → Vector Store (Qdrant)
+Document Upload
+  → Text Extraction (Tika)
+  → Smart Chunking (Paragraph → Sentence, with overlap)
+  → For each chunk:
+      ├─ Dense Embedding (Ollama nomic-embed-text)
+      ├─ Sparse Embedding (BM42 tokenization)
+      ├─ Upsert to Qdrant (named vectors: "dense" + "sparse")
+      └─ Persist to PostgreSQL (document + chunk metadata)
 ```
 
 **Query**
 ```
-Question → Embedding (Ollama) → Similarity Search (Qdrant) → Prompt Building → LLM (Ollama) → Answer
+Question
+  → Dense Embedding (Ollama)
+  → Sparse Embedding (BM42 tokenization)
+  → Qdrant Hybrid Search
+      ├─ Prefetch top-N via dense vector
+      ├─ Prefetch top-N via sparse vector
+      └─ Fuse with RRF (server-side)
+  → Top-K Chunks → Prompt Building → LLM (Ollama) → Answer
+```
+
+**Delete**
+```
+DELETE /api/documents/{documentId}
+  → Delete vectors from Qdrant (filter by documentId)
+  → Delete chunks from PostgreSQL
+  → Delete document from PostgreSQL
 ```
 
 ---
@@ -87,19 +117,19 @@ Question → Embedding (Ollama) → Similarity Search (Qdrant) → Prompt Buildi
 
 ### `ragnarok-service` — RAG Orchestrator (`:8080`)
 
-The entry point for end users. Receives natural-language questions, embeds them via Ollama, retrieves the most semantically similar document chunks from Qdrant, builds a RAG prompt, and delegates generation to the LLM service.
+The entry point for end users. Receives natural-language questions, embeds them via Ollama, executes a **hybrid search** (dense + sparse) against Qdrant with server-side RRF fusion, builds a RAG prompt from the top-K chunks, and delegates generation to the LLM service.
 
 ### `document-ingestion-service` — Ingestion Pipeline (`:8081`)
 
-Accepts document uploads (any format supported by Apache Tika). Extracts text, splits it into overlapping chunks, generates embeddings via Ollama, and persists them in Qdrant.
+Accepts document uploads (any format supported by Apache Tika). Extracts text, applies **Smart Chunking** (structure-aware, sentence-level overlap), generates dense embeddings via Ollama and sparse BM42 vectors, persists both in Qdrant and stores metadata + chunk content in PostgreSQL. Also provides the `DELETE /api/documents/{id}` endpoint.
 
 ### `llm-service` — LLM Gateway (`:8082`)
 
-Thin wrapper around Ollama's generation API. Accepts a prompt and optional context, forwards the request to Ollama, and returns the generated text. Decouples LLM backend details from the orchestrator.
+Thin wrapper around Ollama's generation API. Accepts a prompt and optional context, forwards the request to Ollama, and returns the generated text. Unchanged from v1.
 
 ### `shared-lib` — Common Library
 
-Shared DTOs (`DocumentChunk`, `QueryRequest`, `QueryResponse`, `GenerationRequest`, `GenerationResponse`) and utilities (`ChunkingUtil`, `PromptBuilder`) used across all services.
+Shared DTOs (`DocumentChunk`, `QueryRequest`, `QueryResponse`, `GenerationRequest`, `GenerationResponse`), interfaces (`Chunker`, `RetrievalService`), utilities (`PromptBuilder`), and sparse vector support (`SparseVectorComputer`, `SparseEmbedding`) used across all services.
 
 ---
 
@@ -110,7 +140,8 @@ Shared DTOs (`DocumentChunk`, `QueryRequest`, `QueryResponse`, `GenerationReques
 | Language | Java 21 |
 | Framework | Spring Boot 3.2.3 |
 | Build | Gradle 8.6 (Multi-Module) |
-| Vector Store | [Qdrant](https://qdrant.tech/) (Apache 2.0, self-hosted) |
+| Vector Store | [Qdrant](https://qdrant.tech/) (Dense + Sparse/BM42, named vectors) |
+| Metadata Store | PostgreSQL 16 (Spring Data JPA, Flyway) |
 | LLM & Embeddings | [Ollama](https://ollama.com/) (`llama3.2`, `nomic-embed-text`) |
 | Document Parsing | Apache Tika 2.9.1 |
 | API Docs | SpringDoc OpenAPI 2.3.0 (Swagger UI) |
@@ -143,6 +174,8 @@ cd ragnarok
 docker compose -f docker/docker-compose.yml up --build -d
 ```
 
+This starts: Qdrant, PostgreSQL, Ollama, llm-service, document-ingestion-service, ragnarok-service.
+
 ### 3. Pull the required models
 
 The Ollama container starts without models. Pull them once:
@@ -160,6 +193,7 @@ docker exec -it $(docker compose -f docker/docker-compose.yml ps -q ollama) olla
 ```bash
 curl -X POST http://localhost:8081/api/documents \
   -F "file=@/path/to/your/document.pdf"
+# → {"documentId": "550e8400-...", "message": "Document ingested successfully"}
 ```
 
 ### 5. Ask a question
@@ -168,6 +202,13 @@ curl -X POST http://localhost:8081/api/documents \
 curl -X POST http://localhost:8080/api/query \
   -H "Content-Type: application/json" \
   -d '{"question": "What is the main topic of the document?"}'
+```
+
+### 6. Delete a document
+
+```bash
+curl -X DELETE http://localhost:8081/api/documents/550e8400-...
+# → {"documentId": "550e8400-...", "message": "Document deleted successfully"}
 ```
 
 ---
@@ -190,9 +231,7 @@ All services expose a **Swagger UI** for interactive exploration:
 
 **Request**
 ```json
-{
-  "question": "What are the key findings?"
-}
+{ "question": "What are the key findings?" }
 ```
 
 **Response**
@@ -201,13 +240,7 @@ All services expose a **Swagger UI** for interactive exploration:
   "answer": "The key findings are ...",
   "question": "What are the key findings?",
   "relevantChunks": [
-    {
-      "id": "...",
-      "content": "...",
-      "index": 0,
-      "documentId": "...",
-      "documentName": "report.pdf"
-    }
+    { "id": "...", "content": "...", "index": 0, "documentId": "...", "documentName": "report.pdf" }
   ]
 }
 ```
@@ -217,8 +250,9 @@ All services expose a **Swagger UI** for interactive exploration:
 | Method | Endpoint | Description |
 |---|---|---|
 | `POST` | `/api/documents` | Upload a document for ingestion |
+| `DELETE` | `/api/documents/{documentId}` | Delete a document from all storages |
 | `POST` | `/api/vector/search` | Search for similar chunks by query |
-| `GET` | `/api/vector/count` | Get total number of stored chunks |
+| `GET` | `/api/vector/count` | Get total number of stored vectors |
 
 ### `llm-service`
 
@@ -236,13 +270,16 @@ All services are configured via `application.yml` with environment variable over
 
 | Property | Env Variable | Default | Description |
 |---|---|---|---|
-| `ingestion.chunk-size` | — | `512` | Token size per chunk |
-| `ingestion.overlap` | — | `50` | Overlap between chunks |
+| `ingestion.smart-chunking.max-chunk-size` | — | `1000` | Max characters per chunk |
+| `ingestion.smart-chunking.overlap-sentences` | — | `1` | Sentences shared between adjacent chunks |
 | `ingestion.top-k` | — | `5` | Default number of search results |
 | `ingestion.qdrant.host` | `INGESTION_QDRANT_HOST` | `localhost` | Qdrant host |
 | `ingestion.qdrant.port` | `INGESTION_QDRANT_PORT` | `6334` | Qdrant gRPC port |
 | `ingestion.ollama.url` | `INGESTION_OLLAMA_URL` | `http://localhost:11434` | Ollama base URL |
 | `ingestion.ollama.embedding-model` | — | `nomic-embed-text` | Embedding model name |
+| `spring.datasource.url` | `INGESTION_POSTGRES_HOST/PORT/DB` | `localhost:5432/ragnarok` | PostgreSQL JDBC URL |
+| `spring.datasource.username` | `INGESTION_POSTGRES_USER` | `ragnarok` | PostgreSQL user |
+| `spring.datasource.password` | `INGESTION_POSTGRES_PASSWORD` | `ragnarok` | PostgreSQL password |
 
 ### `ragnarok-service`
 
@@ -263,32 +300,118 @@ All services are configured via `application.yml` with environment variable over
 
 ---
 
+## Smart Chunking
+
+The system uses **structure-aware chunking** instead of fixed-size character splitting:
+
+1. **Paragraph split** — Text is split at blank lines (`\n\n`)
+2. **Sentence split** — Paragraphs exceeding `maxChunkSize` are further split at sentence boundaries using Java's `BreakIterator.getSentenceInstance()`
+3. **Overlap** — The last N sentences of each chunk are prepended to the next chunk to preserve context across boundaries
+
+| Parameter | Default | Description |
+|---|---|---|
+| `max-chunk-size` | `1000` chars | Maximum characters per chunk |
+| `overlap-sentences` | `1` | Number of sentences overlapping between adjacent chunks |
+
+This avoids splitting mid-sentence and ensures that related information stays together, significantly improving retrieval quality compared to fixed-size chunking.
+
+---
+
+## Hybrid Search
+
+Retrieval combines **dense semantic search** and **sparse keyword search** in a single Qdrant query:
+
+| Component | Description |
+|---|---|
+| Dense vector | 768-dim embedding from `nomic-embed-text` (cosine similarity) |
+| Sparse vector | BM42-style tokenization (TF-weighted, L2-normalized, 100k vocabulary) |
+| Fusion | Reciprocal Rank Fusion (RRF, k=60) — executed server-side by Qdrant |
+| Prefetch | Each sub-search retrieves `topK × 4` candidates before fusion |
+
+Both vector types are stored as **named vectors** in Qdrant (`"dense"` and `"sparse"`) within the same collection and point, enabling atomic writes and deletes.
+
+---
+
+## Delete Flow
+
+A document and all its data can be deleted via a single API call:
+
+```
+DELETE /api/documents/{documentId}
+```
+
+The delete is performed in this order to avoid orphaned data:
+
+1. **Qdrant** — all points matching `documentId` in the payload (removes both dense and sparse vectors)
+2. **PostgreSQL `chunks`** — all chunk records for the document
+3. **PostgreSQL `documents`** — the document record itself
+
+The entire operation is wrapped in a Spring `@Transactional` boundary for the database part. If Qdrant deletion fails, the transaction rolls back and no data is lost.
+
+---
+
+## PostgreSQL Schema
+
+```sql
+-- Document metadata
+CREATE TABLE documents (
+    id               VARCHAR(36)  PRIMARY KEY,
+    filename         VARCHAR(512) NOT NULL,
+    file_size        BIGINT       NOT NULL,
+    mime_type        VARCHAR(255),
+    chunk_count      INTEGER      NOT NULL,
+    status           VARCHAR(50)  NOT NULL,
+    upload_timestamp TIMESTAMP    NOT NULL
+);
+
+-- Chunk metadata + content (source of truth for rebuild)
+CREATE TABLE chunks (
+    id          VARCHAR(36) PRIMARY KEY,
+    document_id VARCHAR(36) NOT NULL REFERENCES documents(id),
+    chunk_index INTEGER     NOT NULL,
+    content     TEXT        NOT NULL,
+    created_at  TIMESTAMP   NOT NULL
+);
+```
+
+Schema migrations are managed by **Flyway** and run automatically on service startup.
+
+---
+
 ## Project Structure
 
 ```
 ragnarok/
-├── shared-lib/                         # Shared DTOs and utilities
+├── shared-lib/                         # Shared DTOs, interfaces, and utilities
 │   └── src/main/java/de/ragnarok/shared/
+│       ├── chunker/                    # Chunker interface
 │       ├── dto/                        # DocumentChunk, QueryRequest, ...
-│       └── util/                       # ChunkingUtil, PromptBuilder
+│       ├── retrieval/                  # RetrievalService interface
+│       ├── sparse/                     # SparseEmbedding, SparseVectorComputer
+│       └── util/                       # PromptBuilder
 │
-├── document-ingestion-service/         # Document upload & indexing
+├── document-ingestion-service/         # Document upload, indexing, deletion
 │   └── src/main/java/de/ragnarok/ingestion/
+│       ├── chunker/                    # SmartChunker (BreakIterator-based)
 │       ├── client/                     # OllamaEmbeddingClient
 │       ├── config/                     # IngestionProperties, IngestionConfig
-│       ├── controller/                 # IngestionController, VectorStoreController
-│       ├── service/                    # IngestionService, TextExtractionService
+│       ├── controller/                 # IngestionController (POST + DELETE)
+│       ├── entity/                     # DocumentEntity, ChunkEntity (JPA)
+│       ├── repository/                 # DocumentRepository, ChunkRepository
+│       ├── service/                    # IngestionService, DeleteService
 │       └── store/                      # VectorStorePort, QdrantVectorStore
+│   └── src/main/resources/
+│       └── db/migration/               # Flyway migrations (V1, V2)
 │
-├── ragnarok-service/                   # RAG orchestration
+├── ragnarok-service/                   # RAG orchestration + hybrid search
 │   └── src/main/java/de/ragnarok/ragnarok/
-│       ├── client/                     # OllamaEmbeddingClient, QdrantVectorSearchClient
-│       │                               # LlmClient, RestLlmClient
+│       ├── client/                     # QdrantVectorSearchClient (Hybrid+RRF)
+│       │                               # OllamaEmbeddingClient, RestLlmClient
 │       ├── config/                     # RagnarokProperties, RagnarokConfig
 │       ├── controller/                 # QueryController
 │       └── service/                    # QueryService
 │
-├── llm-service/                        # LLM generation gateway
+├── llm-service/                        # LLM generation gateway (unchanged)
 │   └── src/main/java/de/ragnarok/llm/
 │       ├── client/                     # OllamaLlmClient
 │       ├── config/                     # LlmProperties, LlmConfig
@@ -296,7 +419,7 @@ ragnarok/
 │       └── service/                    # LlmService
 │
 ├── docker/
-│   ├── docker-compose.yml
+│   ├── docker-compose.yml              # Qdrant, PostgreSQL, Ollama, all services
 │   ├── ingestion-service/Dockerfile
 │   ├── ragnarok-service/Dockerfile
 │   └── llm-service/Dockerfile
@@ -317,18 +440,25 @@ ragnarok/
 
 ### Run locally (without Docker)
 
-Start Qdrant and Ollama first, then run each service individually:
+Start all infrastructure first, then each service:
 
 ```bash
-# Terminal 1 – Qdrant
+# Qdrant
 docker run -p 6333:6333 -p 6334:6334 qdrant/qdrant
 
-# Terminal 2 – Ollama
+# PostgreSQL
+docker run -p 5432:5432 \
+  -e POSTGRES_DB=ragnarok \
+  -e POSTGRES_USER=ragnarok \
+  -e POSTGRES_PASSWORD=ragnarok \
+  postgres:16
+
+# Ollama
 docker run -p 11434:11434 ollama/ollama
 docker exec <ollama-container> ollama pull nomic-embed-text
 docker exec <ollama-container> ollama pull llama3.2
 
-# Terminal 3–5 – Services
+# Services (separate terminals)
 ./gradlew :llm-service:bootRun
 ./gradlew :document-ingestion-service:bootRun
 ./gradlew :ragnarok-service:bootRun

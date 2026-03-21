@@ -7,10 +7,24 @@ spring:
     multipart:
       max-file-size: 50MB
       max-request-size: 50MB
+  datasource:
+    url: jdbc:postgresql://${INGESTION_POSTGRES_HOST:localhost}:${INGESTION_POSTGRES_PORT:5432}/${INGESTION_POSTGRES_DB:ragnarok}
+    username: ${INGESTION_POSTGRES_USER:ragnarok}
+    password: ${INGESTION_POSTGRES_PASSWORD:ragnarok}
+    driver-class-name: org.postgresql.Driver
+  jpa:
+    hibernate:
+      ddl-auto: validate
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.PostgreSQLDialect
+  flyway:
+    enabled: true
 ingestion:
-  chunk-size: 512
-  overlap: 50
   top-k: 5
+  smart-chunking:
+    max-chunk-size: 1000
+    overlap-sentences: 1
   qdrant:
     host: ${INGESTION_QDRANT_HOST:localhost}
     port: ${INGESTION_QDRANT_PORT:6334}

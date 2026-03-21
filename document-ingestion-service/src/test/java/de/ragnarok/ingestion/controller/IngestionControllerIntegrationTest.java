@@ -1,6 +1,8 @@
 package de.ragnarok.ingestion.controller;
 
 import de.ragnarok.ingestion.client.EmbeddingClient;
+import de.ragnarok.ingestion.repository.ChunkRepository;
+import de.ragnarok.ingestion.repository.DocumentRepository;
 import de.ragnarok.ingestion.store.VectorStorePort;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,6 +30,12 @@ class IngestionControllerIntegrationTest {
 
     @MockBean
     private EmbeddingClient embeddingClient;
+
+    @MockBean
+    private DocumentRepository documentRepository;
+
+    @MockBean
+    private ChunkRepository chunkRepository;
 
     @Test
     void shouldReturn422WhenFileIsEmpty() throws Exception {

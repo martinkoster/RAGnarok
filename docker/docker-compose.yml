@@ -1,5 +1,21 @@
 version: '3.8'
 services:
+  postgres:
+    image: postgres:16
+    ports:
+      - "5432:5432"
+    environment:
+      - POSTGRES_DB=ragnarok
+      - POSTGRES_USER=ragnarok
+      - POSTGRES_PASSWORD=ragnarok
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ragnarok"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
   qdrant:
     image: qdrant/qdrant:latest
     ports:
@@ -49,10 +65,17 @@ services:
         condition: service_healthy
       ollama:
         condition: service_healthy
+      postgres:
+        condition: service_healthy
     environment:
       - INGESTION_QDRANT_HOST=qdrant
       - INGESTION_QDRANT_PORT=6334
       - INGESTION_OLLAMA_URL=http://ollama:11434
+      - INGESTION_POSTGRES_HOST=postgres
+      - INGESTION_POSTGRES_PORT=5432
+      - INGESTION_POSTGRES_DB=ragnarok
+      - INGESTION_POSTGRES_USER=ragnarok
+      - INGESTION_POSTGRES_PASSWORD=ragnarok
 
   ragnarok-service:
     build:
@@ -76,3 +99,4 @@ services:
 volumes:
   qdrant_data:
   ollama_data:
+  postgres_data:
