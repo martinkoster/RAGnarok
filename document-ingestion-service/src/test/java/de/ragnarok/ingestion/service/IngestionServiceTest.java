@@ -1,6 +1,7 @@
 package de.ragnarok.ingestion.service;
 
 import de.ragnarok.ingestion.client.EmbeddingClient;
+import de.ragnarok.ingestion.client.LlmClient;
 import de.ragnarok.ingestion.entity.ChunkEntity;
 import de.ragnarok.ingestion.entity.DocumentEntity;
 import de.ragnarok.ingestion.repository.ChunkRepository;
@@ -24,6 +25,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -36,6 +38,9 @@ class IngestionServiceTest {
 
     @Mock
     private EmbeddingClient embeddingClient;
+
+    @Mock
+    private LlmClient llmClient;
 
     @Mock
     private VectorStorePort vectorStorePort;
@@ -59,6 +64,7 @@ class IngestionServiceTest {
         ingestionService = new IngestionService(
                 textExtractionService,
                 embeddingClient,
+                llmClient,
                 vectorStorePort,
                 chunker,
                 documentRepository,
@@ -87,15 +93,46 @@ class IngestionServiceTest {
 
         // Assert
         assertThat(documentId).isNotNull().isNotBlank();
-        verify(vectorStorePort, times(1)).store(eq(mockChunk), any());
-        final ArgumentCaptor<ChunkEntity> chunkCaptor = ArgumentCaptor.forClass(ChunkEntity.class);
-        verify(chunkRepository, times(1)).save(chunkCaptor.capture());
-        assertThat(chunkCaptor.getValue().getContent()).isEqualTo("some text content");
-        assertThat(chunkCaptor.getValue().getChunkIndex()).isZero();
+
+        // Document must be saved before chunks to satisfy the FK constraint
+        final var order = inOrder(documentRepository, chunkRepository, vectorStorePort);
         final ArgumentCaptor<DocumentEntity> docCaptor = ArgumentCaptor.forClass(DocumentEntity.class);
-        verify(documentRepository, times(1)).save(docCaptor.capture());
+        order.verify(documentRepository, times(1)).save(docCaptor.capture());
+        order.verify(vectorStorePort, times(1)).store(eq(mockChunk), any());
+        final ArgumentCaptor<ChunkEntity> chunkCaptor = ArgumentCaptor.forClass(ChunkEntity.class);
+        order.verify(chunkRepository, times(1)).save(chunkCaptor.capture());
+
         assertThat(docCaptor.getValue().getFilename()).isEqualTo("test.txt");
         assertThat(docCaptor.getValue().getStatus()).isEqualTo(DocumentEntity.STATUS_COMPLETED);
+        assertThat(chunkCaptor.getValue().getContent()).isEqualTo("some text content");
+        assertThat(chunkCaptor.getValue().getChunkIndex()).isZero();
+    }
+
+    @Test
+    void shouldSaveDocumentBeforeChunksTosatisfyForeignKeyConstraint() {
+        // Arrange
+        final MockMultipartFile file = new MockMultipartFile(
+                "file", "contract.pdf", "application/pdf", "contract text".getBytes());
+        final DocumentChunk chunk0 = new DocumentChunk("c0", "contract text", 0, "doc-id", "contract.pdf");
+        final DocumentChunk chunk1 = new DocumentChunk("c1", "more text", 1, "doc-id", "contract.pdf");
+
+        when(textExtractionService.extractText(any())).thenReturn("contract text more text");
+        when(chunker.chunk(anyString(), anyString(), eq("contract.pdf"))).thenReturn(List.of(chunk0, chunk1));
+        when(embeddingClient.createEmbedding(anyString())).thenReturn(buildMockEmbedding());
+        when(documentRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(chunkRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
+
+        // Act
+        ingestionService.ingestDocument(file);
+
+        // Assert: document row must be inserted before any chunk row or vector store entry
+        // to satisfy the FK constraint "fk_chunks_document" (chunks.document_id → documents.id)
+        final var order = inOrder(documentRepository, vectorStorePort, chunkRepository);
+        order.verify(documentRepository).save(any(DocumentEntity.class));
+        order.verify(vectorStorePort).store(eq(chunk0), any());
+        order.verify(chunkRepository).save(any(ChunkEntity.class));
+        order.verify(vectorStorePort).store(eq(chunk1), any());
+        order.verify(chunkRepository).save(any(ChunkEntity.class));
     }
 
     @Test

@@ -6,6 +6,8 @@ import de.ragnarok.ragnarok.client.OllamaEmbeddingClient;
 import de.ragnarok.ragnarok.client.QdrantVectorSearchClient;
 import de.ragnarok.ragnarok.client.RestLlmClient;
 import de.ragnarok.ragnarok.client.VectorSearchClient;
+import de.ragnarok.ragnarok.service.HybridRetrievalService;
+import de.ragnarok.shared.retrieval.RetrievalService;
 import io.qdrant.client.QdrantClient;
 import io.qdrant.client.QdrantGrpcClient;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
@@ -45,6 +47,11 @@ public class RagnarokConfig {
                 embeddingClient,
                 props.getQdrant().getCollectionName()
         );
+    }
+
+    @Bean
+    public RetrievalService hybridRetrievalService(final VectorSearchClient vectorSearchClient) {
+        return new HybridRetrievalService(vectorSearchClient);
     }
 
     @Bean

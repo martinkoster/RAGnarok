@@ -1,7 +1,6 @@
 package de.ragnarok.ragnarok.service;
 
 import de.ragnarok.ragnarok.client.LlmClient;
-import de.ragnarok.ragnarok.client.VectorSearchClient;
 import de.ragnarok.ragnarok.config.RagnarokProperties;
 import de.ragnarok.shared.dto.ChunkSearchResult;
 import de.ragnarok.shared.dto.DocumentChunk;
@@ -9,6 +8,7 @@ import de.ragnarok.shared.dto.GenerationRequest;
 import de.ragnarok.shared.dto.GenerationResponse;
 import de.ragnarok.shared.dto.QueryRequest;
 import de.ragnarok.shared.dto.QueryResponse;
+import de.ragnarok.shared.retrieval.RetrievalService;
 import de.ragnarok.shared.util.PromptBuilder;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -23,7 +23,7 @@ public class QueryService {
 
     private static final Logger log = LoggerFactory.getLogger(QueryService.class);
 
-    private final VectorSearchClient vectorSearchClient;
+    private final RetrievalService retrievalService;
     private final LlmClient llmClient;
     private final RagnarokProperties ragnarokProperties;
 
@@ -33,7 +33,7 @@ public class QueryService {
         }
         log.info("Processing query: {}", request.question());
 
-        final List<ChunkSearchResult> searchResults = vectorSearchClient.searchSimilar(
+        final List<ChunkSearchResult> searchResults = retrievalService.retrieve(
                 request.question(), ragnarokProperties.getTopK());
 
         final List<String> contextChunks = searchResults.stream()

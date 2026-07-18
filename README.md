@@ -67,7 +67,7 @@ graph TB
     Client -- "POST /api/query\n{question}" --> RagnarokSvc
 
     IngestionSvc -- "embed chunks\n(nomic-embed-text)" --> Ollama
-    IngestionSvc -- "upsert dense+sparse vectors\n(gRPC)" --> Qdrant
+    IngestionSvc -- "upsert dense+sparse vectors\n(gRPC)" --> QdrantAfter
     IngestionSvc -- "persist metadata+content\n(JPA)" --> Postgres
 
     RagnarokSvc -- "embed query\n(nomic-embed-text)" --> Ollama

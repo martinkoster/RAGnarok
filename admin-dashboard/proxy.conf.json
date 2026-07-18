@@ -1,0 +1,27 @@
+{
+  "/api/ingestion": {
+    "target": "http://localhost:8081",
+    "pathRewrite": { "^/api/ingestion": "" },
+    "changeOrigin": true
+  },
+  "/api/ragnarok": {
+    "target": "http://localhost:8080",
+    "pathRewrite": { "^/api/ragnarok": "" },
+    "changeOrigin": true
+  },
+  "/api/llm": {
+    "target": "http://localhost:8082",
+    "pathRewrite": { "^/api/llm": "" },
+    "changeOrigin": true
+  },
+  "/api/qdrant": {
+    "target": "http://localhost:6333",
+    "pathRewrite": { "^/api/qdrant": "" },
+    "changeOrigin": true
+  },
+  "/api/ollama": {
+    "target": "http://localhost:11434",
+    "pathRewrite": { "^/api/ollama": "" },
+    "changeOrigin": true
+  }
+}

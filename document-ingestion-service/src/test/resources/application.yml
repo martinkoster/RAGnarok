@@ -1,0 +1,27 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:testdb;DB_CLOSE_DELAY=-1
+    driver-class-name: org.h2.Driver
+    username: sa
+    password:
+  jpa:
+    hibernate:
+      ddl-auto: create-drop
+    properties:
+      hibernate:
+        dialect: org.hibernate.dialect.H2Dialect
+  flyway:
+    enabled: false
+ingestion:
+  top-k: 5
+  smart-chunking:
+    max-chunk-size: 1000
+    overlap-sentences: 1
+  qdrant:
+    host: localhost
+    port: 6334
+    collection-name: ragnarok
+  ollama:
+    url: http://localhost:11434
+    embedding-model: nomic-embed-text
+    vector-dimensions: 768

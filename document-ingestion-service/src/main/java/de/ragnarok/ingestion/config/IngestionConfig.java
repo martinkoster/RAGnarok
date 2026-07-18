@@ -1,7 +1,9 @@
 package de.ragnarok.ingestion.config;
 
 import de.ragnarok.ingestion.client.EmbeddingClient;
+import de.ragnarok.ingestion.client.LlmClient;
 import de.ragnarok.ingestion.client.OllamaEmbeddingClient;
+import de.ragnarok.ingestion.client.OllamaLlmClient;
 import de.ragnarok.ingestion.store.QdrantVectorStore;
 import de.ragnarok.ingestion.store.VectorStorePort;
 import io.qdrant.client.QdrantClient;
@@ -30,6 +32,14 @@ public class IngestionConfig {
         return new OllamaEmbeddingClient(
                 props.getOllama().getUrl(),
                 props.getOllama().getEmbeddingModel()
+        );
+    }
+
+    @Bean
+    public LlmClient ollamaLlmClient(final IngestionProperties props) {
+        return new OllamaLlmClient(
+                props.getOllama().getUrl(),
+                props.getOllama().getLlmModel()
         );
     }
 

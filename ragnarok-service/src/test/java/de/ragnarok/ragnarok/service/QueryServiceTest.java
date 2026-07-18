@@ -1,7 +1,6 @@
 package de.ragnarok.ragnarok.service;
 
 import de.ragnarok.ragnarok.client.LlmClient;
-import de.ragnarok.ragnarok.client.VectorSearchClient;
 import de.ragnarok.ragnarok.config.RagnarokProperties;
 import de.ragnarok.ragnarok.exception.QueryException;
 import de.ragnarok.shared.dto.ChunkSearchResult;
@@ -9,6 +8,7 @@ import de.ragnarok.shared.dto.DocumentChunk;
 import de.ragnarok.shared.dto.GenerationResponse;
 import de.ragnarok.shared.dto.QueryRequest;
 import de.ragnarok.shared.dto.QueryResponse;
+import de.ragnarok.shared.retrieval.RetrievalService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -28,7 +28,7 @@ import static org.mockito.Mockito.when;
 class QueryServiceTest {
 
     @Mock
-    private VectorSearchClient vectorSearchClient;
+    private RetrievalService retrievalService;
 
     @Mock
     private LlmClient llmClient;
@@ -39,7 +39,7 @@ class QueryServiceTest {
     void setUp() {
         final RagnarokProperties properties = new RagnarokProperties();
         properties.setTopK(5);
-        queryService = new QueryService(vectorSearchClient, llmClient, properties);
+        queryService = new QueryService(retrievalService, llmClient, properties);
     }
 
     @Test
@@ -47,7 +47,7 @@ class QueryServiceTest {
         // Arrange
         final DocumentChunk chunk = new DocumentChunk("id1", "Relevant content about the topic", 0, "doc1", "test.txt");
         final ChunkSearchResult searchResult = new ChunkSearchResult(chunk, 0.95);
-        when(vectorSearchClient.searchSimilar(anyString(), anyInt())).thenReturn(List.of(searchResult));
+        when(retrievalService.retrieve(anyString(), anyInt())).thenReturn(List.of(searchResult));
         when(llmClient.generate(any())).thenReturn(new GenerationResponse("Generated answer based on context"));
 
         // Act
@@ -64,7 +64,7 @@ class QueryServiceTest {
     @Test
     void shouldThrowExceptionWhenVectorSearchFails() {
         // Arrange
-        when(vectorSearchClient.searchSimilar(anyString(), anyInt()))
+        when(retrievalService.retrieve(anyString(), anyInt()))
                 .thenThrow(new QueryException("Vector search service unavailable"));
 
         // Act & Assert

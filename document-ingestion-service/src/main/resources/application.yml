@@ -32,6 +32,7 @@ ingestion:
   ollama:
     url: ${INGESTION_OLLAMA_URL:http://localhost:11434}
     embedding-model: nomic-embed-text
+    llm-model: ${INGESTION_OLLAMA_LLM_MODEL:llama3.2}
     vector-dimensions: 768
 management:
   endpoints:

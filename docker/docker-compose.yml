@@ -1,4 +1,3 @@
-version: '3.8'
 services:
   postgres:
     image: postgres:16
@@ -24,7 +23,7 @@ services:
     volumes:
       - qdrant_data:/qdrant/storage
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:6333/health"]
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/6333 && exec 3>&-'"]
       interval: 10s
       timeout: 5s
       retries: 10
@@ -36,7 +35,7 @@ services:
     volumes:
       - ollama_data:/root/.ollama
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:11434/api/tags"]
+      test: ["CMD-SHELL", "bash -c 'exec 3<>/dev/tcp/localhost/11434 && exec 3>&-'"]
       interval: 15s
       timeout: 10s
       retries: 10
@@ -95,6 +94,17 @@ services:
       - RAGNAROK_QDRANT_HOST=qdrant
       - RAGNAROK_QDRANT_PORT=6334
       - RAGNAROK_OLLAMA_URL=http://ollama:11434
+
+  admin-dashboard:
+    build:
+      context: ..
+      dockerfile: docker/admin-dashboard/Dockerfile
+    ports:
+      - "4200:4200"
+    depends_on:
+      - document-ingestion-service
+      - ragnarok-service
+      - llm-service
 
 volumes:
   qdrant_data:

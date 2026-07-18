@@ -27,6 +27,7 @@ public class IngestionProperties {
     public static class Ollama {
         private String url = "http://localhost:11434";
         private String embeddingModel = "nomic-embed-text";
+        private String llmModel = "llama3.2";
         private int vectorDimensions = 768;
     }
 

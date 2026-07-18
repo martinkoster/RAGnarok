@@ -49,6 +49,19 @@ class ChunkingUtilTest {
     }
 
     @Test
+    void shouldChunkTextWithDefaults() {
+        // Arrange
+        final String text = "a".repeat(600);
+
+        // Act
+        final List<String> chunks = ChunkingUtil.chunkText(text);
+
+        // Assert
+        assertThat(chunks).isNotEmpty();
+        assertThat(chunks.get(0)).hasSize(ChunkingUtil.DEFAULT_CHUNK_SIZE);
+    }
+
+    @Test
     void shouldCreateOverlappingChunks() {
         // Arrange
         final String text = "abcdefghijklmnopqrstuvwxyz"; // 26 chars

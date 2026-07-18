@@ -27,6 +27,31 @@ class PromptBuilderTest {
     }
 
     @Test
+    void shouldBuildPromptWithoutContextWhenListIsEmpty() {
+        // Arrange
+        final String question = "What is RAG?";
+
+        // Act
+        final String prompt = PromptBuilder.buildRagPrompt(question, List.of());
+
+        // Assert
+        assertThat(prompt).isEqualTo("Question: What is RAG?\n\nAnswer:");
+        assertThat(prompt).doesNotContain("Context:");
+    }
+
+    @Test
+    void shouldBuildPromptWithoutContextWhenListIsNull() {
+        // Arrange
+        final String question = "What is RAG?";
+
+        // Act
+        final String prompt = PromptBuilder.buildRagPrompt(question, null);
+
+        // Assert
+        assertThat(prompt).isEqualTo("Question: What is RAG?\n\nAnswer:");
+    }
+
+    @Test
     void shouldThrowExceptionForNullQuestion() {
         // Arrange
         final List<String> context = List.of("some context");
