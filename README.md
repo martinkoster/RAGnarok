@@ -19,6 +19,7 @@
 - [Services](#services)
 - [Tech Stack](#tech-stack)
 - [Prerequisites](#prerequisites)
+- [NVIDIA GPU Acceleration](#nvidia-gpu-acceleration)
 - [Quick Start](#quick-start)
 - [API Reference](#api-reference)
 - [Configuration](#configuration)
@@ -156,6 +157,91 @@ Shared DTOs (`DocumentChunk`, `QueryRequest`, `QueryResponse`, `GenerationReques
 
 - [Docker](https://www.docker.com/) & Docker Compose
 - At least **8 GB RAM** available for Docker (Ollama + LLM model)
+- **NVIDIA GPU** (optional, but strongly recommended — see [NVIDIA GPU Acceleration](#nvidia-gpu-acceleration))
+
+---
+
+## NVIDIA GPU Acceleration
+
+By default Ollama runs on CPU, which causes high CPU load (3000–4000 % in `docker stats`) and slow inference. If you have an NVIDIA GPU, offloading to it reduces inference time from minutes to seconds and frees up CPU entirely.
+
+The `docker-compose.yml` is already configured to request the GPU for the Ollama container. All that is needed is the **NVIDIA Container Toolkit** installed on the host.
+
+### Step 1 — Verify your NVIDIA driver
+
+```bash
+nvidia-smi
+```
+
+You should see a table listing your GPU, driver version, and CUDA version. If this command fails, install the NVIDIA driver for your GPU before continuing.
+
+### Step 2 — Install the NVIDIA Container Toolkit
+
+```bash
+curl -fsSL https://nvidia.github.io/libnvidia-container/gpgkey \
+  | sudo gpg --dearmor -o /usr/share/keyrings/nvidia-container-toolkit-keyring.gpg
+
+curl -s -L https://nvidia.github.io/libnvidia-container/stable/deb/nvidia-container-toolkit.list \
+  | sed 's#deb https://#deb [signed-by=/usr/share/keyrings/nvidia-container-toolkit-keyring.gpg] https://#g' \
+  | sudo tee /etc/apt/sources.list.d/nvidia-container-toolkit.list
+
+sudo apt-get update
+sudo apt-get install -y nvidia-container-toolkit
+```
+
+### Step 3 — Configure Docker and restart the daemon
+
+```bash
+sudo nvidia-ctk runtime configure --runtime=docker
+sudo systemctl restart docker
+```
+
+### Step 4 — Verify Docker can see the GPU
+
+```bash
+docker run --rm --gpus all nvidia/cuda:12.0-base-ubuntu22.04 nvidia-smi
+```
+
+This should print the same GPU table as in Step 1.
+
+### Step 5 — Start RAGnarok normally
+
+```bash
+./scripts/start.sh
+```
+
+No further configuration is required. The `ollama` service in `docker-compose.yml` already contains:
+
+```yaml
+deploy:
+  resources:
+    reservations:
+      devices:
+        - driver: nvidia
+          count: all
+          capabilities: [gpu]
+```
+
+### Step 6 — Confirm Ollama is using the GPU
+
+```bash
+docker compose -f docker/docker-compose.yml logs ollama | grep -i "cuda\|gpu\|nvidia"
+```
+
+A successful GPU-enabled startup produces a log line similar to:
+
+```
+msg="inference compute" id=GPU-xxxxxxxx library=cuda compute=8.6 driver=12.4 name="NVIDIA GeForce RTX ..." total="8.0 GiB" available="7.8 GiB"
+```
+
+### Performance comparison
+
+| Mode | Embedding (per chunk) | LLM generation (per query) |
+|---|---|---|
+| CPU only | ~2–5 s | ~60–120 s |
+| NVIDIA GPU (RTX 3000+) | ~0.05 s | ~3–8 s |
+
+> **Note:** Models are stored in the `ollama_data` Docker volume and persist across restarts. You only need to `ollama pull` them once regardless of GPU mode.
 
 ---
 
@@ -171,21 +257,15 @@ cd ragnarok
 ### 2. Start the stack
 
 ```bash
-docker compose -f docker/docker-compose.yml up --build -d
+./scripts/start.sh
 ```
 
-This starts: Qdrant, PostgreSQL, Ollama, llm-service, document-ingestion-service, ragnarok-service.
+This builds all JARs, starts every service (Qdrant, PostgreSQL, Ollama, llm-service, document-ingestion-service, ragnarok-service, admin-dashboard), waits for the infrastructure to become healthy, and automatically pulls the required Ollama models (`nomic-embed-text`, `llama3.2`) if they are not already present.
 
-### 3. Pull the required models
-
-The Ollama container starts without models. Pull them once:
+To stop the stack:
 
 ```bash
-# Embedding model (~274 MB)
-docker exec -it $(docker compose -f docker/docker-compose.yml ps -q ollama) ollama pull nomic-embed-text
-
-# LLM (~2 GB)
-docker exec -it $(docker compose -f docker/docker-compose.yml ps -q ollama) ollama pull llama3.2
+./scripts/stop.sh
 ```
 
 ### 4. Ingest a document
@@ -361,7 +441,8 @@ CREATE TABLE documents (
     mime_type        VARCHAR(255),
     chunk_count      INTEGER      NOT NULL,
     status           VARCHAR(50)  NOT NULL,
-    upload_timestamp TIMESTAMP    NOT NULL
+    upload_timestamp TIMESTAMP    NOT NULL,
+    summary          TEXT                      -- AI-generated summary (nullable)
 );
 
 -- Chunk metadata + content (source of truth for rebuild)
@@ -418,11 +499,23 @@ ragnarok/
 │       ├── controller/                 # LlmController
 │       └── service/                    # LlmService
 │
+├── admin-dashboard/                    # Angular 17 admin UI (port 4200)
+│   ├── src/app/
+│   │   ├── core/                       # Models + services (DocumentService, HealthService, QueryService)
+│   │   └── features/                   # Dashboard, Documents (list/upload/delete), Query Playground
+│   ├── nginx.conf                      # Reverse-proxies /api/* to backend services
+│   └── package.json
+│
 ├── docker/
-│   ├── docker-compose.yml              # Qdrant, PostgreSQL, Ollama, all services
+│   ├── docker-compose.yml              # Qdrant, PostgreSQL, Ollama, all services + admin-dashboard
+│   ├── admin-dashboard/Dockerfile      # Node 20 build → nginx:alpine serve
 │   ├── ingestion-service/Dockerfile
 │   ├── ragnarok-service/Dockerfile
 │   └── llm-service/Dockerfile
+│
+├── scripts/
+│   ├── start.sh                        # Build JARs, start stack, pull Ollama models
+│   └── stop.sh                         # docker compose down (volumes preserved)
 │
 ├── build.gradle
 └── settings.gradle
